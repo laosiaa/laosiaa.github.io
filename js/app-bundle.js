@@ -3269,24 +3269,23 @@
     ap.audio.addEventListener("ended", function () {
       var loopOne = (ap.options || {}).loop === "one";
       waiting = { ap: ap, idx: ap.list.index };
-      /* 关键：APlayer 自己处理 ended 是**异步**的（内部 setTimeout），所以不能用很短的
-         延迟去判断「它有没有接手」，否则会抢跑导致一次跳两首。
-         这里等 1200ms，但 listswitch 一触发就把 waiting 清掉 —— 正常路径下
-         我们什么都不做，只有 APlayer 真的没反应（后台被冻结）才由我们补切。 */
+      /* 注意执行顺序：APlayer 自己的 ended 处理先跑（它注册得早），会立刻切到下一首并触发
+         listswitch；我们这个 handler 反而在它之后执行，此时 waiting.idx 已经是新歌的索引，
+         若还按「index 没变就补切」判断，就会一次跳两首。
+         唯一可靠的判据是 audio.ended —— APlayer 切歌后它会变回 false。 */
       setTimeout(function () {
-        if (!waiting || waiting.ap !== ap) return; // APlayer 已经切了
-        var w = waiting;
+        if (!waiting || waiting.ap !== ap) return;
         waiting = null;
+        var au = ap.audio;
+        if (!au || !au.ended) return; // 已经切走了，什么都不做
 
         if (loopOne) {
           try { ap.seek(0); } catch (e) {}
           kick(ap, 0);
           return;
         }
-        // 走到这里 = APlayer 完全没动
-        if (ap.list.index === w.idx) {
-          try { ap.list.switch(nextIdx(ap)); } catch (e) {}
-        }
+        // 走到这里 = 真的播完了但没切（后台被冻结等）
+        try { ap.list.switch(nextIdx(ap)); } catch (e) {}
         kick(ap, 0);
       }, 1200);
     });
