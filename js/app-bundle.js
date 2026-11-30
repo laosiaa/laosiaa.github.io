@@ -4366,7 +4366,12 @@
     }
   }
 
-  /* 预热一首：先缓存 302，再用隐藏 audio 拉字节 */
+  /* 预热一首：把 302 和音频头部拉进 HTTP 缓存
+   *
+   *  不要用 `new Audio()` + preload="auto" —— 那会整首 7MB 全下，把当前正在放的歌
+   *  的带宽抢走，反而让当前歌曲卡在 readyState 0。这里只用 Range 取前 512KB：
+   *  足够让 CDN 建连、让 APlayer 切歌时立刻有数据可播，又不影响当前播放。
+   */
   function warm(idx) {
     var ap = getAp();
     if (!ap || !ap.list || !ap.list.audios) return;
@@ -4376,25 +4381,25 @@
 
     cleanup();
 
-    // 第一步：让 302 落进 HTTP 缓存（函数侧已改成 public, max-age=900）
+    // 第一步：让 302 落进 HTTP 缓存（函数侧已改成 public, max-age=900）。
+    // 这一步就吃掉了切歌时 0.4–2 秒的「取链」等待。
     try {
       fetch(url, { credentials: "omit", cache: "force-cache" }).catch(function () {});
     } catch (e) {}
 
-    // 第二步：隐藏 audio 预拉音频字节。CDN 回 max-age=31536000 + Accept-Ranges，
-    // 拉到的部分会进磁盘缓存，真正播放时直接命中。
+    // 第二步：只取音频开头 512KB，建立 CDN 连接 + 预热首块数据。
+    // 用 Range 限制流量，避免整首下载和当前歌曲抢带宽。
     try {
-      var a = new Audio();
-      a.preload = "auto";
-      a.muted = true;
-      a.crossOrigin = "anonymous";
-      a.src = url;
-      try {
-        a.load();
-      } catch (e) {}
-      warmEl = a;
-      // 30 秒后释放元素（字节已在 HTTP 缓存里，元素本身没必要常驻）
-      warmTimer = setTimeout(cleanup, 30000);
+      fetch(url, {
+        credentials: "omit",
+        cache: "force-cache",
+        headers: { Range: "bytes=0-524287" },
+      })
+        .then(function (r) {
+          if (!r.ok && r.status !== 206) return;
+          return r.arrayBuffer();
+        })
+        .catch(function () {});
     } catch (e) {}
   }
 
