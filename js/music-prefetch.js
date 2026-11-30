@@ -64,11 +64,16 @@
     }
   }
 
-  /* 预热一首：把 302 和音频头部拉进 HTTP 缓存
+  /* 预热一首：只把「取链」这一步提前做掉
    *
-   *  不要用 `new Audio()` + preload="auto" —— 那会整首 7MB 全下，把当前正在放的歌
-   *  的带宽抢走，反而让当前歌曲卡在 readyState 0。这里只用 Range 取前 512KB：
-   *  足够让 CDN 建连、让 APlayer 切歌时立刻有数据可播，又不影响当前播放。
+   *  试过用 Range 预拉音频字节（想连 CDN 首块也一起预热），结果**有害**：
+   *  带 Range 的请求会让 CDN 回 206 部分响应，这份 206 会以 mp3 的 URL 为键
+   *  进入 HTTP 缓存；之后 <audio> 走同一条 302 链取同一个 mp3 时命中的是那份
+   *  残缺响应，于是 readyState 永远停在 0、歌一直不响。
+   *
+   *  所以这里只做安全的那一步：请求 /music-api/play?sid=X 把 302 和 Location
+   *  预解析好（函数侧已改成 public, max-age=900）。这一步正好吃掉切歌时
+   *  最长的 0.4–2.3 秒「现取直链」等待，音频字节交给浏览器流式加载即可。
    */
   function warm(idx) {
     var ap = getAp();
@@ -79,25 +84,13 @@
 
     cleanup();
 
-    // 第一步：让 302 落进 HTTP 缓存（函数侧已改成 public, max-age=900）。
-    // 这一步就吃掉了切歌时 0.4–2 秒的「取链」等待。
     try {
-      fetch(url, { credentials: "omit", cache: "force-cache" }).catch(function () {});
-    } catch (e) {}
-
-    // 第二步：只取音频开头 512KB，建立 CDN 连接 + 预热首块数据。
-    // 用 Range 限制流量，避免整首下载和当前歌曲抢带宽。
-    try {
+      // redirect: "manual" 只拿 302 本身，不跟随到 mp3，绝不触碰音频缓存
       fetch(url, {
         credentials: "omit",
         cache: "force-cache",
-        headers: { Range: "bytes=0-524287" },
-      })
-        .then(function (r) {
-          if (!r.ok && r.status !== 206) return;
-          return r.arrayBuffer();
-        })
-        .catch(function () {});
+        redirect: "manual",
+      }).catch(function () {});
     } catch (e) {}
   }
 
