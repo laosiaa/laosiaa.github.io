@@ -317,6 +317,42 @@ async function handle(request) {
       });
     }
 
+    /* 预热端点：只把直链解析好塞进边缘缓存，**不返回 302**。
+     *
+     *  为什么需要单独一个端点：客户端如果在浏览器里预先请求 /play?sid=X 并跟随跳转
+     *  （或者带 Range 去拉音频），那份（可能是 206 残缺的）响应会以 mp3 的真实 URL
+     *  为键进入浏览器 HTTP 缓存，之后 <audio> 走同一条链取到残缺响应，readyState
+     *  永远停在 0 —— 歌就不响了。这个端点由服务端内部完成解析，响应体是一个小 JSON，
+     *  客户端拿到的永远不是音频，绝不会污染音频缓存。 */
+    if (kind === "warm") {
+      const cacheKey = new Request(`https://blog.521251.xyz/music-api/_resolved2?sid=${sid}`, {
+        method: "GET",
+      });
+      const cache = caches.default;
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        const loc = await hit.text();
+        return json({ ok: loc !== "ERR", cached: true }, loc === "ERR" ? 404 : 200);
+      }
+      const got = await resolveAudio(sid, ["320", "192", "128"]);
+      if (!got) {
+        await cache.put(
+          cacheKey,
+          new Response("ERR", {
+            headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=60" },
+          })
+        );
+        return json({ ok: false, error: "unavailable", sid }, 404);
+      }
+      await cache.put(
+        cacheKey,
+        new Response(got.url, {
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=900" },
+        })
+      );
+      return json({ ok: true, cached: false, provider: got.provider, trial: !!got.trial });
+    }
+
     if (kind === "lyric" || kind === "lrc") {
       const lrc = await resolveLyric(sid);
       if (!lrc) return json({ ok: false, error: "no lyric", sid }, 404);

@@ -4366,32 +4366,34 @@
     }
   }
 
-  /* 预热一首：只把「取链」这一步提前做掉
+  /* 预热一首：只请求服务端的 /play?type=warm 端点
    *
-   *  试过用 Range 预拉音频字节（想连 CDN 首块也一起预热），结果**有害**：
-   *  带 Range 的请求会让 CDN 回 206 部分响应，这份 206 会以 mp3 的 URL 为键
-   *  进入 HTTP 缓存；之后 <audio> 走同一条 302 链取同一个 mp3 时命中的是那份
-   *  残缺响应，于是 readyState 永远停在 0、歌一直不响。
+   *  踩过的两个坑，都别碰：
+   *  1) `new Audio()` + preload="auto" → 整首 7MB 全下，抢当前歌曲的带宽，
+   *     当前歌反而卡在 readyState 0；
+   *  2) 在浏览器里请求 /play?sid=X 并跟随跳转、或带 Range 去拉音频 → 那份
+   *     （可能是 206 残缺的）响应会以 mp3 真实 URL 为键进入 HTTP 缓存，
+   *     之后 <audio> 走同一条链取到残缺响应，readyState 永远停在 0，歌不响。
    *
-   *  所以这里只做安全的那一步：请求 /music-api/play?sid=X 把 302 和 Location
-   *  预解析好（函数侧已改成 public, max-age=900）。这一步正好吃掉切歌时
-   *  最长的 0.4–2.3 秒「现取直链」等待，音频字节交给浏览器流式加载即可。
+   *  正确做法：只打 /play?sid=X&type=warm，响应是一个小 JSON，服务端在内部
+   *  把直链解析好写进边缘缓存。客户端全程不接触音频 URL，绝不污染音频缓存。
+   *  真正切歌时 /play?sid=X 直接命中边缘缓存，省掉 0.4–2.3 秒取链时间。
    */
   function warm(idx) {
     var ap = getAp();
     if (!ap || !ap.list || !ap.list.audios) return;
     var item = ap.list.audios[idx];
-    var url = playUrl(item);
-    if (!url) return;
+    if (!item || !item.url) return;
+    var sid = (item.url.match(/[?&]sid=(\d+)/) || [])[1];
+    if (!sid) return;
 
     cleanup();
 
+    var base = item.url.split("?")[0];
     try {
-      // redirect: "manual" 只拿 302 本身，不跟随到 mp3，绝不触碰音频缓存
-      fetch(url, {
+      fetch(base + "?sid=" + sid + "&type=warm", {
         credentials: "omit",
-        cache: "force-cache",
-        redirect: "manual",
+        cache: "no-store",
       }).catch(function () {});
     } catch (e) {}
   }
