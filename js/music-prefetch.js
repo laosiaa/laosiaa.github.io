@@ -16,7 +16,7 @@
 (function () {
   "use strict";
 
-  var WARM_LEAD = 30;      // 距结束多少秒开始预热
+  var WARM_LEAD = 30;      // 距结束多少秒再补一次预热（兜底）
   var WARM_LEAD_SHORT = 0.4; // 短歌按比例
   var warmedFor = -1;      // 已经预热过「哪一首的下一首」
   var warmEl = null;
@@ -101,15 +101,26 @@
     if (!ap || !ap.audio || !ap.list) return;
     var au = ap.audio;
     if (au.paused) return;
-    var d = au.duration;
-    if (!d || !isFinite(d) || d < 5) return;
-
-    var left = d - (au.currentTime || 0);
-    var lead = Math.max(WARM_LEAD, d * WARM_LEAD_SHORT);
-    if (left > lead) return;
 
     var cur = ap.list.index;
     if (warmedFor === cur) return; // 这一首的下一首已经预热过
+
+    var d = au.duration;
+    /* 后台（尤其 APK 切到后台/锁屏）timeupdate 会被节流到几十秒一次，甚至完全停掉，
+       靠「离结尾还有 30 秒」来触发根本等不到。所以改成**一开播就预热下一首**：
+       网络和内存的代价很小（只拉音频头几 MB），换来的是后台连续播放不卡顿。 */
+    if (!d || !isFinite(d)) {
+      // 时长还没读到，也照样先预热（切歌时 APlayer 会重新设 src，命中缓存即可）
+      warmedFor = cur;
+      warm(nextIdx(ap));
+      return;
+    }
+
+    var left = d - (au.currentTime || 0);
+    var lead = Math.max(WARM_LEAD, d * WARM_LEAD_SHORT);
+    // 刚开播就预热；接近结尾时若还没预热过也会补上
+    if (left > lead && (au.currentTime || 0) > 5) return;
+
     warmedFor = cur;
     warm(nextIdx(ap));
   }
