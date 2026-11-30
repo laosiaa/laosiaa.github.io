@@ -342,6 +342,8 @@ async function handle(request) {
     const hit = await cache.match(cacheKey);
     if (hit) {
       const loc = await hit.text();
+      // "ERR" 是失败标记：同一首坏歌 60 秒内直接回 404，不再重跑整条上游链路
+      if (loc === "ERR") return json({ ok: false, error: "unavailable", sid }, 404);
       if (loc) {
         return new Response(null, {
           status: 302,
@@ -355,7 +357,9 @@ async function handle(request) {
       // 失败也缓存 60 秒：避免同一首坏歌被反复重试，每次都让用户等十几秒
       await cache.put(
         cacheKey,
-        new Response("", { headers: { "cache-control": "max-age=60" } })
+        new Response("ERR", {
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=60" },
+        })
       );
       return json({ ok: false, error: "unavailable", sid }, 404);
     }
