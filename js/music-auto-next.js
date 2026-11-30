@@ -52,12 +52,12 @@
     ap.audio.addEventListener("ended", function () {
       var loopOne = (ap.options || {}).loop === "one";
       waiting = { ap: ap, idx: ap.list.index };
+      // 80ms：APlayer 自己的 ended 处理是同步跑的，这么短足够判断它有没有接手。
+      // 原来是 900ms，等于每首歌之间硬生生空出将近 1 秒。
       setTimeout(function () {
-        // 这段时间里 APlayer 自己切歌了（会触发 listswitch）→ 交给它
         if (!waiting || waiting.ap !== ap) return;
         var w = waiting;
         waiting = null;
-        if (!ap.audio || !ap.audio.paused) return;
 
         if (loopOne) {
           try { ap.seek(0); } catch (e) {}
@@ -68,17 +68,53 @@
         if (ap.list.index === w.idx) {
           try { ap.list.switch(nextIdx(ap)); } catch (e) {}
         }
-        setTimeout(function () { kick(ap, 0); }, 200);
-      }, 900);
+        // 切完立刻让它出声，不再等 200ms
+        kick(ap, 0);
+      }, 80);
     });
 
     // APlayer 自己切歌成功时，这里只负责确保真的开始出声
     try {
       ap.on("listswitch", function () {
         if (waiting && waiting.ap === ap) waiting = null;
-        setTimeout(function () { kick(ap, 0); }, 250);
+        setTimeout(function () { kick(ap, 0); }, 120);
       });
     } catch (e) {}
+
+    /* 后台兜底：切后台/锁屏后 timeupdate 会被节流甚至停掉，ended 也可能不触发。
+       判据用 au.ended（浏览器自己确认已播完），不用「离结尾还有 0.6 秒」这种估算，
+       否则会和 APlayer 自己的切歌抢跑，出现一次跳两首。 */
+    if (!ap.__mmEndGuard) {
+      var endedSince = 0;
+      ap.__mmEndGuard = setInterval(function () {
+        var au = ap.audio;
+        if (!au || au.paused) {
+          endedSince = 0;
+          return;
+        }
+        if (!au.ended) {
+          endedSince = 0;
+          return;
+        }
+        // 已经播完但还停在这一首：先给 APlayer 2 秒自己处理，之后才介入
+        if (!endedSince) {
+          endedSince = Date.now();
+          return;
+        }
+        if (Date.now() - endedSince < 2000) return;
+        if (ap.__mmSwitching) return;
+        ap.__mmSwitching = true;
+        endedSince = 0;
+        var loopOne = (ap.options || {}).loop === "one";
+        if (loopOne) {
+          try { ap.seek(0); } catch (e) {}
+        } else {
+          try { ap.list.switch(nextIdx(ap)); } catch (e) {}
+        }
+        kick(ap, 0);
+        setTimeout(function () { ap.__mmSwitching = false; }, 1500);
+      }, 2000);
+    }
   }
 
   function scan() {

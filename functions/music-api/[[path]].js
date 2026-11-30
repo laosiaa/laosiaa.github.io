@@ -38,27 +38,45 @@ function json(obj, status = 200) {
   });
 }
 
+/** 带超时的 fetch：上游卡住时不拖累整条链路 */
+function tfetch(url, opts = {}, ms = 3500) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  return fetch(url, { ...opts, signal: ac.signal }).finally(() => clearTimeout(t));
+}
+
+/** 多个 promise 谁先成功用谁，全失败才 reject（比串行快一个数量级） */
+function race(promises) {
+  return new Promise((resolve, reject) => {
+    let left = promises.length;
+    if (!left) return reject(new Error("empty"));
+    promises.forEach((p) =>
+      Promise.resolve(p).then(resolve, () => {
+        if (--left === 0) reject(new Error("all failed"));
+      })
+    );
+  });
+}
+
 async function resolveNetease(sid, brList) {
-  for (const br of brList) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const r = await fetch(
-          `${GD}?types=url&source=netease&id=${encodeURIComponent(sid)}&br=${br}`,
-          {
-            headers: hdrs,
-            cf: { cacheTtl: 0 },
-          }
-        );
-        if (!r.ok) continue;
-        const j = await r.json();
-        const url = Array.isArray(j.url) ? j.url[0] : j.url;
-        if (url) return { url, br: j.br || br, size: j.size || 0, provider: "gdstudio" };
-      } catch (e) {
-        /* 换个码率或重试 */
-      }
-    }
+  // 各码率并行竞速：先拿到有效直链的胜出，不再一个个串行试
+  const tries = brList.map(async (br) => {
+    const r = await tfetch(
+      `${GD}?types=url&source=netease&id=${encodeURIComponent(sid)}&br=${br}`,
+      { headers: hdrs, cf: { cacheTtl: 0 } },
+      3500
+    );
+    if (!r.ok) throw new Error("gd " + r.status);
+    const j = await r.json();
+    const url = Array.isArray(j.url) ? j.url[0] : j.url;
+    if (!url) throw new Error("gd empty");
+    return { url, br: j.br || br, size: j.size || 0, provider: "gdstudio" };
+  });
+  try {
+    return await race(tries);
+  } catch (e) {
+    return null;
   }
-  return null;
 }
 
 /** 取一个 3xx 的 Location（不跟随），失败返回 null */
@@ -86,15 +104,18 @@ async function looksLikeFullTrack(url) {
 }
 
 async function fromMirrors(sid, allowTrial) {
-  let trial = null;
-  for (const base of MIRRORS) {
+  // 两个镜像并行打，谁先给出整首用谁；都不行时留一个试听兜底
+  const tries = MIRRORS.map(async (base) => {
     const loc = await locationOf(`${base}?type=url&id=${encodeURIComponent(sid)}`);
-    if (!loc) continue;
+    if (!loc) throw new Error("no loc");
     const full = await looksLikeFullTrack(loc);
-    if (full) return { url: loc, provider: new URL(base).hostname, trial: false };
-    if (!trial) trial = { url: loc, provider: new URL(base).hostname, trial: true };
-  }
-  return allowTrial ? trial : null;
+    return { url: loc, provider: new URL(base).hostname, trial: !full };
+  });
+  const results = await Promise.allSettled(tries);
+  const ok = results.filter((r) => r.status === "fulfilled").map((r) => r.value);
+  const full = ok.find((r) => !r.trial);
+  if (full) return full;
+  return allowTrial && ok.length ? ok[0] : null;
 }
 
 /** 多上游降级：GD Studio → 镜像站（整首）→ 镜像站（试听兜底） */
@@ -312,9 +333,9 @@ async function handle(request) {
     const br = u.searchParams.get("br");
     const brList = br ? [br, "320", "192", "128"] : ["320", "192", "128"];
 
-    // 解析结果缓存 5 分钟：上游对同一出口 IP 有频率限制，重复播放/多人同时听时
-    // 打满就会 404，缓存一下既快又稳。
-    const cacheKey = new Request(`https://blog.521251.xyz/music-api/_resolved?sid=${sid}`, {
+    // 解析结果缓存 15 分钟：上游对同一出口 IP 有频率限制，重复播放/多人同时听时
+    // 打满就会 404；缓存一下既快又稳。直链本身约 20 分钟过期，15 分钟是安全上限。
+    const cacheKey = new Request(`https://blog.521251.xyz/music-api/_resolved2?sid=${sid}`, {
       method: "GET",
     });
     const cache = caches.default;
@@ -324,24 +345,32 @@ async function handle(request) {
       if (loc) {
         return new Response(null, {
           status: 302,
-          headers: { location: loc, "cache-control": "no-store", ...CORS },
+          headers: { location: loc, "cache-control": "public, max-age=900", ...CORS },
         });
       }
     }
 
     const got = await resolveAudio(sid, [...new Set(brList)]);
-    if (!got) return json({ ok: false, error: "unavailable", sid }, 404);
+    if (!got) {
+      // 失败也缓存 60 秒：避免同一首坏歌被反复重试，每次都让用户等十几秒
+      await cache.put(
+        cacheKey,
+        new Response("", { headers: { "cache-control": "max-age=60" } })
+      );
+      return json({ ok: false, error: "unavailable", sid }, 404);
+    }
 
     await cache.put(
       cacheKey,
       new Response(got.url, {
-        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=300" },
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "max-age=900" },
       })
     );
 
     return new Response(null, {
       status: 302,
-      headers: { location: got.url, "cache-control": "no-store", ...CORS },
+      // 让浏览器自己也缓存 15 分钟：一首歌重复播放、来回切换时不再请求函数
+      headers: { location: got.url, "cache-control": "public, max-age=900", ...CORS },
     });
   }
 
