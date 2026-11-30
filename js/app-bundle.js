@@ -3269,10 +3269,12 @@
     ap.audio.addEventListener("ended", function () {
       var loopOne = (ap.options || {}).loop === "one";
       waiting = { ap: ap, idx: ap.list.index };
-      // 80ms：APlayer 自己的 ended 处理是同步跑的，这么短足够判断它有没有接手。
-      // 原来是 900ms，等于每首歌之间硬生生空出将近 1 秒。
+      /* 关键：APlayer 自己处理 ended 是**异步**的（内部 setTimeout），所以不能用很短的
+         延迟去判断「它有没有接手」，否则会抢跑导致一次跳两首。
+         这里等 1200ms，但 listswitch 一触发就把 waiting 清掉 —— 正常路径下
+         我们什么都不做，只有 APlayer 真的没反应（后台被冻结）才由我们补切。 */
       setTimeout(function () {
-        if (!waiting || waiting.ap !== ap) return;
+        if (!waiting || waiting.ap !== ap) return; // APlayer 已经切了
         var w = waiting;
         waiting = null;
 
@@ -3281,13 +3283,12 @@
           kick(ap, 0);
           return;
         }
-        // APlayer 完全没反应（后台被冻结等）才自己切
+        // 走到这里 = APlayer 完全没动
         if (ap.list.index === w.idx) {
           try { ap.list.switch(nextIdx(ap)); } catch (e) {}
         }
-        // 切完立刻让它出声，不再等 200ms
         kick(ap, 0);
-      }, 80);
+      }, 1200);
     });
 
     // APlayer 自己切歌成功时，这里只负责确保真的开始出声
