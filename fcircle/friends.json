@@ -1,0 +1,17 @@
+{
+  "comment": "朋友圈数据源：name 显示名，link 站点地址，avatar 头像，api 可选（Rin 风格 /api/feed），feed 可选（RSS/Atom 地址）",
+  "friends": [
+    {
+      "name": "Laosia 博客",
+      "link": "https://blog.521251.xyz",
+      "avatar": "https://blog.521251.xyz/img/favicon.ico",
+      "local": true
+    },
+    {
+      "name": "Laosia 动态",
+      "link": "https://blogs.521251.xyz",
+      "avatar": "https://img.521251.xyz/file/头像/1794542775615_head_03.jpg",
+      "api": "https://blogs.521251.xyz/api/feed"
+    }
+  ]
+}
