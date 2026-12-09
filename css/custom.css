@@ -4132,3 +4132,26 @@ body:has(#page-header.post-bg) #article-container img.dsh-shot:not(.emoji):not(.
 [data-theme="light"] .fcirclePage .author-content-item-tips { color: #4c4948 !important; }
 [data-theme="light"] .fcirclePage .content-bottom .tips { color: #4c4948 !important; }
 [data-theme="light"] .fcirclePage .banner-button-text { color: #4c4948 !important; }
+
+/* ========== 白天模式：全站对比度修复（第二批） ========== */
+/* 文章页 hero：封面图已去掉（背景透明），主题默认白字标题/meta 压在浅底上看不清 */
+[data-theme="light"] #page-header.post-bg #post-info .post-title,
+[data-theme="light"] #page-header.post-bg #post-info .post-title a { color: #1f2430 !important; }
+[data-theme="light"] #page-header.post-bg #post-info #post-meta,
+[data-theme="light"] #page-header.post-bg #post-info #post-meta a,
+[data-theme="light"] #page-header.post-bg #post-info .post-meta-label,
+[data-theme="light"] #page-header.post-bg #post-info .post-meta-original,
+[data-theme="light"] #page-header.post-bg #post-info .post-meta-categories,
+[data-theme="light"] #page-header.post-bg #post-info .post-meta-date,
+[data-theme="light"] #page-header.post-bg .post-back-link { color: #4c4948 !important; }
+
+/* 追番倒计时（#countRight）：白字压在浅底上看不清 */
+[data-theme="light"] #countRight .cd-tip,
+[data-theme="light"] #countRight .cd-percentage,
+[data-theme="light"] .cd-remaining { color: #4c4948 !important; }
+
+/* 追番「更新至第N话」徽标：浅粉在浅底上看不清，改深红 */
+[data-theme="light"] .bgm-badge.onair { color: #c0392b !important; border-color: rgba(192, 57, 43, .3) !important; }
+
+/* 关于页「查看更多/去听歌」链接：浅灰改深色 */
+[data-theme="light"] .ab-more { color: #4c4948 !important; }
