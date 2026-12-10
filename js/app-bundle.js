@@ -772,6 +772,7 @@
 
   var DATA_URL = "/bangumis/data.json";
   var REC_URL = "/bangumis/recommend.json";
+  var HG_URL = "/bangumis/hongguo.json";
   var PAGE_SIZE = 8;
   var REC_INITIAL = 4;
 
@@ -1006,93 +1007,131 @@
     });
   }
 
+  /* ---------- 数据加载（支持 cache-busting 刷新） ---------- */
+  function bust(url) {
+    return url + (url.indexOf("?") < 0 ? "?" : "&") + "_t=" + Date.now();
+  }
+
+  function fetchJson(url, cacheBust) {
+    return fetch(cacheBust ? bust(url) : url, { cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : Promise.reject(0); });
+  }
+
+  function loadAll(cacheBust) {
+    var mineP = fetchJson(DATA_URL, cacheBust).then(fromJson).catch(fromDom);
+    var recP = fetchJson(REC_URL, cacheBust)
+      .then(function (list) { return (list || []).map(normalize); })
+      .catch(function () { return []; });
+    var hgP = fetchJson(HG_URL, cacheBust).catch(function () { return []; });
+    return Promise.all([mineP, recP, hgP]);
+  }
+
+  /* ---------- 渲染：好番推荐 + 我的追番 + 红果视频 ---------- */
+  function buildContent(mine, rec, hgList) {
+    var page = document.createElement("div");
+    page.className = "bgm-inner";
+
+    if (rec.length) {
+      var sorted = rec.slice().sort(function (a, b) {
+        return (parseFloat(b.score) || 0) - (parseFloat(a.score) || 0);
+      });
+      var s1 = section("好番推荐", sorted.length + " 部评分 8.0 以上的国创 · 每天自动更新");
+      var head = s1.querySelector(".bgm-sec-head");
+      var moreLink = document.createElement("a");
+      moreLink.className = "bgm-more-link";
+      moreLink.href = "/recommend/";
+      moreLink.innerHTML = "查看更多 <i>›</i>";
+      head.appendChild(moreLink);
+      s1.appendChild(grid(sorted.slice(0, REC_INITIAL)));
+      page.appendChild(s1);
+    }
+
+    var s2 = section("我的追番", "共 " + mine[0].items.length + " 部");
+    var t = tabs(mine);
+    var tabRow = document.createElement("div");
+    tabRow.className = "bgm-tabs-row";
+    var moreLink2 = document.createElement("a");
+    moreLink2.className = "bgm-more-link";
+    moreLink2.href = "/my-bangumi/";
+    moreLink2.innerHTML = "查看更多 <i>›</i>";
+    tabRow.appendChild(t.bar);
+    tabRow.appendChild(moreLink2);
+    s2.appendChild(tabRow);
+    s2.appendChild(t.body);
+    page.appendChild(s2);
+
+    var s3 = section("红果视频", "漫剧榜 · 按热度+收藏+点赞+分享总和排序");
+    var head3 = s3.querySelector(".bgm-sec-head");
+    var moreLink3 = document.createElement("a");
+    moreLink3.className = "bgm-more-link";
+    moreLink3.href = "/hongguo/";
+    moreLink3.innerHTML = "查看更多 <i>›</i>";
+    head3.appendChild(moreLink3);
+    var arr = (hgList || []).slice().sort(function (a, b) {
+      return (Number(b.total) || 0) - (Number(a.total) || 0);
+    }).slice(0, 4).map(function (it) {
+      return {
+        title: it.title,
+        cover: it.cover,
+        link: it.link,
+        status: it.ep_status || "",
+        score: fmtNum(it.total),
+        area: "漫剧 · 热 " + (it.heatText || ""),
+        des: "综合 " + fmtNum(it.total)
+      };
+    });
+    s3.appendChild(grid(arr));
+    page.appendChild(s3);
+
+    return page;
+  }
+
+  var REFRESH_ICON = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>';
+
   function init() {
     var root = document.getElementById("article-container");
     if (!root || root.dataset.bgmGrid === "1") return;
     if (!root.querySelector(".bangumi-item")) return;
     root.dataset.bgmGrid = "1";
 
-    var mineP = fetch(DATA_URL, { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
-      .then(fromJson)
-      .catch(fromDom);
+    var page = document.createElement("div");
+    page.className = "bgm-page";
 
-    var recP = fetch(REC_URL, { cache: "no-store" })
-      .then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
-      .then(function (list) { return (list || []).map(normalize); })
-      .catch(function () { return []; });
+    var bar = document.createElement("div");
+    bar.className = "bgm-refresh-bar";
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "bgm-refresh";
+    btn.innerHTML = REFRESH_ICON + " 刷新数据";
+    bar.appendChild(btn);
+    page.appendChild(bar);
 
-    Promise.all([mineP, recP]).then(function (res) {
-      var mine = res[0];
-      var rec = res[1];
-      hideOriginal(root);
+    var content = document.createElement("div");
+    content.className = "bgm-content";
+    page.appendChild(content);
 
-      var page = document.createElement("div");
-      page.className = "bgm-page";
+    var spinning = false;
+    function refresh(cacheBust) {
+      if (spinning) return;
+      spinning = true;
+      btn.disabled = true;
+      btn.classList.add("loading");
+      btn.innerHTML = REFRESH_ICON + " 刷新中…";
+      loadAll(cacheBust).then(function (res) {
+        hideOriginal(root);
+        content.innerHTML = "";
+        content.appendChild(buildContent(res[0], res[1], res[2]));
+      }).catch(function () {}).then(function () {
+        spinning = false;
+        btn.disabled = false;
+        btn.classList.remove("loading");
+        btn.innerHTML = REFRESH_ICON + " 刷新数据";
+      });
+    }
 
-      if (rec.length) {
-        var sorted = rec.slice().sort(function (a, b) {
-          return (parseFloat(b.score) || 0) - (parseFloat(a.score) || 0);
-        });
-        var s1 = section("好番推荐", sorted.length + " 部评分 8.0 以上的国创 · 每天自动更新");
-        var head = s1.querySelector(".bgm-sec-head");
-        var moreLink = document.createElement("a");
-        moreLink.className = "bgm-more-link";
-        moreLink.href = "/recommend/";
-        moreLink.innerHTML = "查看更多 <i>›</i>";
-        head.appendChild(moreLink);
-        s1.appendChild(grid(sorted.slice(0, REC_INITIAL)));
-        page.appendChild(s1);
-      }
-
-      var s2 = section("我的追番", "共 " + mine[0].items.length + " 部");
-      var t = tabs(mine);
-      var tabRow = document.createElement("div");
-      tabRow.className = "bgm-tabs-row";
-      var moreLink2 = document.createElement("a");
-      moreLink2.className = "bgm-more-link";
-      moreLink2.href = "/my-bangumi/";
-      moreLink2.innerHTML = "查看更多 <i>›</i>";
-      tabRow.appendChild(t.bar);
-      tabRow.appendChild(moreLink2);
-      s2.appendChild(tabRow);
-      s2.appendChild(t.body);
-      page.appendChild(s2);
-
-      // 红果视频（红果漫剧榜综合评分前 100）
-      var s3 = section("红果视频", "漫剧榜 · 按热度+收藏+点赞+分享总和排序");
-      var head3 = s3.querySelector(".bgm-sec-head");
-      var moreLink3 = document.createElement("a");
-      moreLink3.className = "bgm-more-link";
-      moreLink3.href = "/hongguo/";
-      moreLink3.innerHTML = "查看更多 <i>›</i>";
-      head3.appendChild(moreLink3);
-      s3.appendChild(grid([]));
-      page.appendChild(s3);
-
-      fetch("/bangumis/hongguo.json", { cache: "no-store" })
-        .then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
-        .then(function (list) {
-          var arr = (list || []).slice().sort(function (a, b) {
-            return (Number(b.total) || 0) - (Number(a.total) || 0);
-          }).slice(0, 4).map(function (it) {
-            return {
-              title: it.title,
-              cover: it.cover,
-              link: it.link,
-              status: it.ep_status || "",
-              score: fmtNum(it.total),
-              area: "漫剧 · 热 " + (it.heatText || ""),
-              des: "综合 " + fmtNum(it.total)
-            };
-          });
-          var holder = s3.querySelector(".bgm-grid");
-          if (holder) holder.outerHTML = grid(arr).outerHTML;
-        })
-        .catch(function () {});
-
-      root.appendChild(page);
-    });
+    btn.addEventListener("click", function () { refresh(true); });
+    root.appendChild(page);
+    refresh(false);
   }
 
   function boot() {
