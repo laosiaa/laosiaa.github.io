@@ -1111,25 +1111,55 @@
     page.appendChild(content);
 
     var spinning = false;
+    function paint(res) {
+      hideOriginal(root);
+      content.innerHTML = "";
+      content.appendChild(buildContent(res[0], res[1], res[2]));
+    }
+    function setBtn(text, loading) {
+      btn.disabled = loading;
+      btn.classList.toggle("loading", loading);
+      btn.innerHTML = REFRESH_ICON + " " + text;
+    }
     function refresh(cacheBust) {
-      if (spinning) return;
-      spinning = true;
-      btn.disabled = true;
-      btn.classList.add("loading");
-      btn.innerHTML = REFRESH_ICON + " 刷新中…";
-      loadAll(cacheBust).then(function (res) {
-        hideOriginal(root);
-        content.innerHTML = "";
-        content.appendChild(buildContent(res[0], res[1], res[2]));
-      }).catch(function () {}).then(function () {
-        spinning = false;
-        btn.disabled = false;
-        btn.classList.remove("loading");
-        btn.innerHTML = REFRESH_ICON + " 刷新数据";
-      });
+      return loadAll(cacheBust).then(paint);
+    }
+    function cloudRefresh() {
+      // 触发云端 Actions 并轮询到完成，返回 Promise<boolean>（成功=数据已更新）
+      return fetch("/bangumi-api/refresh", { method: "POST" })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
+        .then(function (data) {
+          if (!data.ok) throw new Error("dispatch failed");
+          var runId = data.run_id;
+          var tries = 0;
+          function poll() {
+            if (tries++ > 80) return false;
+            return fetch("/bangumi-api/status" + (runId ? "?run_id=" + runId : "") + "&_t=" + Date.now())
+              .then(function (r) { return r.json(); })
+              .then(function (s) {
+                if (s.status === "completed") return s.conclusion === "success";
+                return new Promise(function (res) { setTimeout(function () { res(poll()); }, 3000); });
+              });
+          }
+          return poll();
+        })
+        .catch(function () { return false; });
     }
 
-    btn.addEventListener("click", function () { refresh(true); });
+    btn.addEventListener("click", function () {
+      if (spinning) return;
+      spinning = true;
+      setBtn("刷新中…", true);
+      refresh(true).then(function () {
+        setBtn("云端更新中…", true);
+        return cloudRefresh();
+      }).then(function (ok) {
+        if (ok) return refresh(true);
+      }).catch(function () {}).then(function () {
+        spinning = false;
+        setBtn("刷新数据", false);
+      });
+    });
     root.appendChild(page);
     refresh(false);
   }
