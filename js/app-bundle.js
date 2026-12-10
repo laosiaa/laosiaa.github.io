@@ -1125,19 +1125,20 @@
       return loadAll(cacheBust).then(paint);
     }
     function cloudRefresh() {
-      // 触发云端 Actions 并轮询到完成，返回 Promise<boolean>（成功=数据已更新）
+      // 触发云端 Actions，轮询到「比 baseline 更新的 run 完成」，返回 Promise<boolean>
       return fetch("/bangumi-api/refresh", { method: "POST" })
         .then(function (r) { return r.ok ? r.json() : Promise.reject(0); })
         .then(function (data) {
           if (!data.ok) throw new Error("dispatch failed");
-          var runId = data.run_id;
+          var baseline = data.baseline_run_number || 0;
           var tries = 0;
           function poll() {
-            if (tries++ > 80) return false;
-            return fetch("/bangumi-api/status" + (runId ? "?run_id=" + runId : "") + "&_t=" + Date.now())
+            if (tries++ > 100) return false;
+            return fetch("/bangumi-api/status?_t=" + Date.now())
               .then(function (r) { return r.json(); })
               .then(function (s) {
-                if (s.status === "completed") return s.conclusion === "success";
+                var n = s.run_number || 0;
+                if (n > baseline && s.status === "completed") return s.conclusion === "success";
                 return new Promise(function (res) { setTimeout(function () { res(poll()); }, 3000); });
               });
           }

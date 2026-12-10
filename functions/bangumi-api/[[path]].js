@@ -50,6 +50,20 @@ async function handleRefresh(env) {
   const token = env.GITHUB_TOKEN;
   if (!token) return json({ error: "GITHUB_TOKEN not configured in Pages environment" }, 500);
 
+  // 记录当前最新 run_number 作为 baseline；前端轮询时只认比它更大的 run
+  let baseline = 0;
+  try {
+    const baseResp = await fetch(
+      `${API}/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=1&event=workflow_dispatch`,
+      { headers: ghHeaders(token) }
+    );
+    if (baseResp.ok) {
+      const bd = await baseResp.json();
+      const br = (bd.workflow_runs || [])[0];
+      if (br) baseline = br.run_number;
+    }
+  } catch (e) { /* baseline 拿不到就当 0 */ }
+
   const dispatch = await fetch(
     `${API}/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches`,
     { method: "POST", headers: ghHeaders(token), body: JSON.stringify({ ref: "main" }) }
@@ -57,23 +71,7 @@ async function handleRefresh(env) {
   if (dispatch.status >= 300) {
     return json({ error: "workflow_dispatch failed", http: dispatch.status }, 502);
   }
-
-  // dispatch 返回 204，稍等后查最新一次 workflow_dispatch run
-  for (let i = 0; i < 6; i++) {
-    await new Promise((r) => setTimeout(r, 1200));
-    const runsResp = await fetch(
-      `${API}/repos/${REPO}/actions/workflows/${WORKFLOW}/runs?per_page=1&event=workflow_dispatch`,
-      { headers: ghHeaders(token) }
-    );
-    if (!runsResp.ok) continue;
-    const data = await runsResp.json();
-    const run = (data.workflow_runs || [])[0];
-    if (run && run.status !== "queued") {
-      return json({ ok: true, run_id: run.id, run_number: run.run_number, status: run.status });
-    }
-    if (run) return json({ ok: true, run_id: run.id, run_number: run.run_number, status: run.status });
-  }
-  return json({ ok: true, run_id: null, status: "unknown" });
+  return json({ ok: true, baseline_run_number: baseline });
 }
 
 async function handleStatus(env, runId) {
