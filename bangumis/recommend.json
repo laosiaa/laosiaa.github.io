@@ -216,15 +216,6 @@
   "area": "中国大陆"
  },
  {
-  "title": "那年那兔那些事儿 第五季",
-  "cover": "http://i0.hdslb.com/bfs/bangumi/80c412b59a818336685eafca6829f2b40cf3cf7c.jpg",
-  "link": "https://www.bilibili.com/bangumi/play/ss28541",
-  "score": "9.6",
-  "ep_status": "全11话",
-  "type": "国创",
-  "area": "中国大陆"
- },
- {
   "title": "狐妖小红娘",
   "cover": "http://i0.hdslb.com/bfs/bangumi/cbb20ee03e97a9f3ad2e1506a10fd1271f1c584a.jpg",
   "link": "https://www.bilibili.com/bangumi/play/ss2543",
@@ -392,6 +383,15 @@
   "link": "https://www.bilibili.com/bangumi/play/ss105212",
   "score": "8.6",
   "ep_status": "全12话",
+  "type": "国创",
+  "area": "中国大陆"
+ },
+ {
+  "title": "镇魂街 第五季",
+  "cover": "https://i0.hdslb.com/bfs/bangumi/image/1ed67391cda77d7a18b604b9ba473bfb733039a9.jpg",
+  "link": "https://www.bilibili.com/bangumi/play/ss119021",
+  "score": "8.6",
+  "ep_status": "更新至第3话",
   "type": "国创",
   "area": "中国大陆"
  },
