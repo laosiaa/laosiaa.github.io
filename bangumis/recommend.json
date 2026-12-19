@@ -130,7 +130,7 @@
   "cover": "https://i0.hdslb.com/bfs/bangumi/image/37158f7e4287df58e7315fb6583e77f1baa51d81.jpg",
   "link": "https://www.bilibili.com/bangumi/play/ss28747",
   "score": "9.7",
-  "ep_status": "更新至第204话",
+  "ep_status": "更新至第205话",
   "type": "国创",
   "area": "中国大陆"
  },
@@ -324,6 +324,15 @@
   "area": "中国大陆"
  },
  {
+  "title": "镇魂街 第五季",
+  "cover": "https://i0.hdslb.com/bfs/bangumi/image/1ed67391cda77d7a18b604b9ba473bfb733039a9.jpg",
+  "link": "https://www.bilibili.com/bangumi/play/ss119021",
+  "score": "9.1",
+  "ep_status": "更新至第3话",
+  "type": "国创",
+  "area": "中国大陆"
+ },
+ {
   "title": "时光代理人 第二季",
   "cover": "https://i0.hdslb.com/bfs/bangumi/image/88f464de635f87a3a8cec8fbb2b106221efd84e6.png",
   "link": "https://www.bilibili.com/bangumi/play/ss39666",
@@ -383,15 +392,6 @@
   "link": "https://www.bilibili.com/bangumi/play/ss105212",
   "score": "8.6",
   "ep_status": "全12话",
-  "type": "国创",
-  "area": "中国大陆"
- },
- {
-  "title": "镇魂街 第五季",
-  "cover": "https://i0.hdslb.com/bfs/bangumi/image/1ed67391cda77d7a18b604b9ba473bfb733039a9.jpg",
-  "link": "https://www.bilibili.com/bangumi/play/ss119021",
-  "score": "8.6",
-  "ep_status": "更新至第3话",
   "type": "国创",
   "area": "中国大陆"
  },
